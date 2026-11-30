@@ -179,6 +179,14 @@ class Screen:
 
 
 @dataclass
+class Shared:
+    """A copy of the dashboard for other people, such as one run on Cloud Run."""
+
+    # When set, the link has to carry ?key=<key> once; the browser keeps it in a cookie.
+    key: str = ""
+
+
+@dataclass
 class Config:
     instances: list[Instance]
     panels: list[Panel] = field(default_factory=list)
@@ -189,6 +197,8 @@ class Config:
     people: list[Person] = field(default_factory=list)
     places: list[Place] = field(default_factory=list)
     screen: Screen | None = None
+    # None is the full dashboard; see share().
+    shared: Shared | None = None
     # The IPv4 wildcard, so the ESP32 can reach /frame.bin.
     host: str = "0.0.0.0"
     port: int = 8080
@@ -225,7 +235,7 @@ def load_config(path: Path) -> Config:
     server = _mapping(raw, "server")
     services = _mapping(raw, "services")
     frame = _frame(_mapping(raw, "frame"), ids)
-    return Config(
+    config = Config(
         instances=instances,
         panels=panels,
         attention=_attention(_mapping(raw, "attention")),
@@ -240,6 +250,32 @@ def load_config(path: Path) -> Config:
         poll_interval=max(2.0, _number(server, "poll_interval", "server") or 15),
         stale_after=max(1.0, _number(server, "stale_after", "server") or 15),
     )
+    shared = _shared(raw.get("shared"))
+    return share(config, shared) if shared else config
+
+
+def share(config: Config, shared: Shared | None = None) -> Config:
+    """Make the config one for a dashboard other people see.
+
+    Whatever the file says, it shows nobody's whereabouts, no doors or
+    motion, no calendar and no to-dos, and switches no screen.
+    """
+    config.shared = config.shared or shared or Shared()
+    config.people, config.places, config.screen = [], [], None
+    config.calendar.entities, config.todo.entities = [], []
+    for instance in config.instances:
+        instance.activity = None
+    return config
+
+
+def _shared(raw) -> Shared | None:
+    if raw is None or raw is False:
+        return None
+    if raw is True:
+        return Shared()
+    if not isinstance(raw, dict):
+        raise ConfigError("shared: expected true or a mapping with a key")
+    return Shared(key=str(raw.get("key") or ""))
 
 
 def _instance(raw, n: int) -> Instance:

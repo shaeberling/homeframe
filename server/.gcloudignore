@@ -1,0 +1,5 @@
+# What `gcloud run deploy --source server` leaves behind; the same as for the image,
+# so a config with its token is never even uploaded.
+#!include:.dockerignore
+.gcloudignore
+.dockerignore

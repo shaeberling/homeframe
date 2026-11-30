@@ -8,7 +8,6 @@ import shutil
 import time
 
 from PIL import Image
-from playwright.async_api import async_playwright
 
 from ..config import Frame
 from .pack import PANEL_HEIGHT, PANEL_WIDTH, Packed, pack_image
@@ -48,6 +47,9 @@ class Renderer:
         if self._browser and self._browser.is_connected():
             return self._browser
         if not self._playwright:
+            # Imported only here: the shared dashboard's image goes without Playwright.
+            from playwright.async_api import async_playwright
+
             self._playwright = await async_playwright().start()
         # A system Chromium saves Playwright's own download; on a Raspberry Pi
         # it is also the build that is known to run.

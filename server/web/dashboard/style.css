@@ -368,6 +368,8 @@ button { font: inherit; color: inherit; }
 
 .overview { display: flex; gap: 12px; align-items: stretch; }
 .overview .weather { flex: 1; min-width: 0; }
+/* Without people (or weather) to show; their own display would keep the empty frame. */
+.overview > [hidden] { display: none; }
 
 /* One set of columns for all rows, so the places line up under each other
    whatever the length of the names. */

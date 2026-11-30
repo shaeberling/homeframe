@@ -63,6 +63,7 @@ const state = {
   lights: null,
   people: null,
   stream: false,
+  version: null,  // the server's, to reload when it changes
   activity: null,
   detail: null,     // sensor overlay: { key, hours, history }
   receivedAt: Date.now(),  // last answer from the dashboard server (page load until there is one)
@@ -225,8 +226,15 @@ function renderInstances(instances) {
   if (signature === state.instances) return;
   state.instances = signature;
   // Whether changes are pushed over a connection that is up right now, or
-  // only picked up by polling until it is back.
+  // only picked up by polling until it is back. A shared dashboard only polls.
+  const shared = state.dash?.shared;
   const link = (live, title) => h('span', { class: 'chip-link', 'data-live': live ? 'yes' : 'no', title }, live ? 'Live' : 'Polling');
+  const screen = shared ? [] : [h('div', { class: 'chip', 'data-status': state.stream ? 'online' : 'connecting' },
+    h('span', { class: 'chip-dot' }),
+    h('span', { class: 'chip-name' }, 'This screen'),
+    link(state.stream, state.stream
+      ? 'The server pushes door and motion changes to this screen as they happen'
+      : 'The push connection to the server is down; this screen is polling and reconnecting'))];
   $('#instances').replaceChildren(...instances.map((instance) => {
     const old = stale(instance);
     const sub = old ? `No update for ${old}`
@@ -235,15 +243,10 @@ function renderInstances(instances) {
       h('span', { class: 'chip-dot' }),
       h('span', { class: 'chip-name' }, instance.name),
       h('span', { class: 'chip-sub' }, sub),
-      instance.status === 'online' ? link(instance.push, instance.push
+      instance.status === 'online' && !shared ? link(instance.push, instance.push
         ? `${instance.name} pushes changes to the server as they happen`
         : `The push connection to ${instance.name} is down; the server is polling and reconnecting`) : null);
-  }), h('div', { class: 'chip', 'data-status': state.stream ? 'online' : 'connecting' },
-    h('span', { class: 'chip-dot' }),
-    h('span', { class: 'chip-name' }, 'This screen'),
-    link(state.stream, state.stream
-      ? 'The server pushes door and motion changes to this screen as they happen'
-      : 'The push connection to the server is down; this screen is polling and reconnecting')));
+  }), ...screen);
 }
 
 // Updates that stopped arriving are easy to miss, since the last values stay on
@@ -1336,12 +1339,45 @@ async function refreshDashboard() {
     state.dash = await response.json();
     state.receivedAt = Date.now();
     state.unreachable = false;
+    if (state.dash.version) followVersion(state.dash.version);
     render();
   } catch (error) {
     console.error('dashboard refresh failed', error);
     state.unreachable = true;
   }
   renderFreshness();
+}
+
+// The server's version changes when it restarts (new config or code) or a
+// file of this page is edited: reload to show that without a manual refresh.
+function followVersion(version) {
+  if (state.version && version !== state.version) location.reload();
+  state.version = version;
+}
+
+// Push changes when the server has a stream for them, poll otherwise.
+function startUpdates() {
+  if (state.dash.shared) {
+    // Without people, doors or lights there is room for the history charts,
+    // unless the viewer has turned them off.
+    let chosen = null;
+    try { chosen = localStorage.getItem('show-charts'); } catch { /* storage unavailable */ }
+    if (chosen === null && !state.showCharts) toggleCharts();
+    // A shared dashboard asks Home Assistant at most once per poll interval
+    // anyway, and reports its version with every answer.
+    setInterval(refreshDashboard, state.dash.poll_interval * 1000);
+    return;
+  }
+  setInterval(refreshDashboard, POLL_MS);
+  // The server says so the moment a door or motion sensor changes; the poll
+  // above stays as the fallback. EventSource reconnects on its own.
+  const stream = new EventSource('/api/stream');
+  stream.addEventListener('change', refreshDashboard);
+  // Shown in the top bar, next to the houses' own connections.
+  const streamIs = (open) => () => { state.stream = open; if (state.dash) renderInstances(state.dash.instances); };
+  stream.addEventListener('open', streamIs(true));
+  stream.addEventListener('error', streamIs(false));
+  stream.addEventListener('version', (event) => followVersion(JSON.parse(event.data)));
 }
 
 async function refreshHistory() {
@@ -1368,24 +1404,13 @@ tickClock();
 setInterval(tickClock, 1000);
 setInterval(renderFreshness, 1000);
 
+// What kind of server this is only shows in its first answer.
 await refreshDashboard();
-setInterval(refreshDashboard, POLL_MS);
-// The server says so the moment a door or motion sensor changes; the poll
-// above stays as the fallback. EventSource reconnects on its own.
-const stream = new EventSource('/api/stream');
-stream.addEventListener('change', refreshDashboard);
-// Shown in the top bar, next to the houses' own connections.
-const streamIs = (open) => () => { state.stream = open; if (state.dash) renderInstances(state.dash.instances); };
-stream.addEventListener('open', streamIs(true));
-stream.addEventListener('error', streamIs(false));
-// The server's version changes when it restarts (new config or code) or a
-// file of this page is edited: reload to show that without a manual refresh.
-let serverVersion = null;
-stream.addEventListener('version', (event) => {
-  const version = JSON.parse(event.data);
-  if (serverVersion && version !== serverVersion) location.reload();
-  serverVersion = version;
-});
+while (!state.dash) {
+  await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  await refreshDashboard();
+}
+startUpdates();
 setInterval(refreshHistory, HISTORY_REFRESH_MS);
 
 let resizeFrame = 0;

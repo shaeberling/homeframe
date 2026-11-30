@@ -31,6 +31,9 @@ names and coordinates, time zones.
   disk; open dashboards reload themselves when one is saved, and after a
   server restart (`/api/stream` sends a `version` event).
 - `server/web/frame/` — the 960×680 page rendered for the e-paper panel.
+- `server/Dockerfile` — the shared dashboard (`--shared`): one house for
+  other people, on Cloud Run ([docs/sharing.md](docs/sharing.md)). It
+  serves only the routes in `SHARED_ROUTES` in `app.py`.
 - `firmware/` — ESP32 (PlatformIO). Its protocol with the server
   (`/frame.bin`, `ETag`, `X-Homeframe-*` headers) is fixed; don't change one
   side alone.

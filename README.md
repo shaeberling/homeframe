@@ -84,7 +84,9 @@ cp config.example.yaml config.yaml       # your Home Assistant URLs + tokens
 ```
 
 A step-by-step guide for a new setup, config section by section, is in
-[docs/setup.md](docs/setup.md). Routes, the attention rules and the server's
+[docs/setup.md](docs/setup.md). To show a house to people outside it — the
+weather, temperatures and batteries, nothing about who is home — run a shared
+dashboard on Cloud Run: [docs/sharing.md](docs/sharing.md). Routes, the attention rules and the server's
 internals are in [server/README.md](server/README.md).
 
 ## The e-paper frame

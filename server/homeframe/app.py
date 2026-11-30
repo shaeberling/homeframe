@@ -21,10 +21,10 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import Config, ConfigError, load_config
+from .config import Config, ConfigError, load_config, share
 from .demo import demo_config
 from .frame.device import record_telemetry
 from .frame.pack import FRAME_BYTES, PANEL_HEIGHT, PANEL_WIDTH, Packed
@@ -41,6 +41,11 @@ log = logging.getLogger("homeframe")
 STREAM_KEEPALIVE = 20
 # How often an open stream looks for edits to the dashboard's files.
 WEB_CHECK = 1.0
+
+# All a shared dashboard answers, besides the files of the page itself.
+SHARED_ROUTES = {"/api/dashboard", "/api/history", "/healthz"}
+KEY_COOKIE = "homeframe-key"
+KEY_MAX_AGE = 365 * 24 * 3600
 
 
 def files_fingerprint(directory: Path) -> str:
@@ -63,6 +68,36 @@ class NoCacheStatic(StaticFiles):
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "no-cache"
         return response
+
+
+def same_secret(given: str | None, secret: str) -> bool:
+    return given is not None and secrets.compare_digest(given.encode(), secret.encode())
+
+
+def add_sharing(app: FastAPI, key: str) -> None:
+    """Let a shared dashboard answer only what the page needs, and only to
+    those who came with its link when it has a key.
+
+    Routes are allowed by name, so one added later stays private until it is
+    added to SHARED_ROUTES.
+    """
+    page = WEB / "dashboard"
+    allowed = SHARED_ROUTES | {"/"} | {f"/{p.relative_to(page)}" for p in page.rglob("*") if p.is_file()}
+
+    @app.middleware("http")
+    async def shared_only(request: Request, call_next):
+        path = request.url.path
+        if path not in allowed:
+            return PlainTextResponse("Not found\n", status_code=404)
+        if not key or path == "/healthz" or same_secret(request.cookies.get(KEY_COOKIE), key):
+            return await call_next(request)
+        if same_secret(request.query_params.get("key"), key):
+            # Remember the key, and take it out of the address bar.
+            response = RedirectResponse(path, status_code=303)
+            https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+            response.set_cookie(KEY_COOKIE, key, max_age=KEY_MAX_AGE, httponly=True, samesite="lax", secure=https)
+            return response
+        return PlainTextResponse("This dashboard opens with the link it was shared with.\n", status_code=403)
 
 
 def frame_response(request: Request, packed: Packed) -> Response:
@@ -92,16 +127,21 @@ def create_app(config: Config, port: int) -> FastAPI:
         await renderer.close()
         await hub.stop()
 
-    app = FastAPI(title="homeframe", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="homeframe", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    if config.shared:
+        add_sharing(app, config.shared.key)
 
     # --- web dashboard ------------------------------------------------------
 
     @app.get("/api/dashboard")
     async def dashboard():
-        return hub.dashboard()
+        await hub.refresh()
+        # A shared dashboard has no stream to say so: it reloads when this changes.
+        return hub.dashboard() | ({"version": started} if config.shared else {})
 
     @app.get("/api/history")
     async def history(hours: int = Query(24, ge=1, le=24 * 31)):
+        await hub.refresh()
         return await hub.history(hours)
 
     @app.get("/api/events")
@@ -221,6 +261,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="homeframe", description="homeframe server")
     parser.add_argument("--config", type=Path, default=ROOT / "config.yaml", help="path to config.yaml")
     parser.add_argument("--demo", action="store_true", help="run with synthetic data instead of Home Assistant")
+    parser.add_argument("--shared", action="store_true", help="the dashboard for other people, as with `shared:` in the config")
     parser.add_argument("--host", help="override server.host from the config")
     parser.add_argument("--port", type=int, help="override server.port from the config")
     args = parser.parse_args()
@@ -239,6 +280,8 @@ def main() -> None:
         except ConfigError as error:
             sys.exit(f"Config error: {error}")
 
+    if args.shared:
+        config = share(config)
     config.host = args.host or config.host
     port = args.port or config.port
 
@@ -246,9 +289,14 @@ def main() -> None:
     # One line per request from the polling UI would drown everything else.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     print(f"homeframe{' (demo data)' if config.demo else ''} on http://localhost:{port} (bound {config.host})")
-    print("  dashboard  /             (the live web dashboard)")
-    print("  frame      /frame        (edit web/frame/index.html, reload)")
-    print("  preview    /preview.png  (exactly what the panel will show)")
-    print(f"  device     /frame.bin    ({FRAME_BYTES} bytes, {config.frame.orientation})")
+    if config.shared:
+        # The key itself stays out of the log.
+        link = "/?key=<shared.key>" if config.shared.key else "/"
+        print(f"  shared     {link}  (the dashboard for other people; nothing else is served)")
+    else:
+        print("  dashboard  /             (the live web dashboard)")
+        print("  frame      /frame        (edit web/frame/index.html, reload)")
+        print("  preview    /preview.png  (exactly what the panel will show)")
+        print(f"  device     /frame.bin    ({FRAME_BYTES} bytes, {config.frame.orientation})")
     # Browser streams stay open for hours; do not wait for them when stopping.
     uvicorn.run(create_app(config, port), host=config.host, port=port, log_level="warning", timeout_graceful_shutdown=3)

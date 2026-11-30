@@ -278,6 +278,12 @@ nmcli connection modify <wifi connection> 802-11-wireless.powersave 2 connection
 
 Hardware bring-up is in [bringup.md](bringup.md).
 
+## 7. Share a house (optional)
+
+To show one house to people outside it, without anything about the people
+in it, run a second, shared dashboard, for example on Google Cloud Run:
+[sharing.md](sharing.md).
+
 ## When something is off
 
 - **A house shows an error in the top bar**: hover it for the reason. Usually

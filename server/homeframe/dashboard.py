@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 
@@ -95,8 +96,42 @@ def resolve_panels(config: Config, live: dict[str, InstanceState]) -> list[tuple
     return panels
 
 
+def shown_error(config: Config, error: str | None) -> str | None:
+    """What viewers are told about a failing instance. A shared dashboard
+    doesn't say where Home Assistant is; its log does."""
+    return "Home Assistant is not answering" if error and config.shared else error
+
+
+def private_entities(live: InstanceState) -> Callable[[str], bool]:
+    """For a shared dashboard: whether an entity belongs to a device that tells
+    when people come and go, so that not even its battery is shown.
+
+    That is a motion, presence or door sensor, or a phone that tracks someone.
+    An entity of no known device counts as private too, so a failed device
+    lookup hides rather than shows.
+    """
+    private = set()
+    for entity_id, device in live.devices.items():
+        domain = entity_id.split(".", 1)[0]
+        device_class = _attrs(live.states.get(entity_id)).get("device_class")
+        if domain == "device_tracker" or (
+            domain in ("binary_sensor", "cover") and device_class in MOTION_CLASSES | DOOR_CLASSES
+        ):
+            private.add(device)
+
+    def is_private(entity_id: str) -> bool:
+        device = live.devices.get(entity_id)
+        return device is None or device in private
+
+    return is_private
+
+
 def build_dashboard(config: Config, live: dict[str, InstanceState]) -> dict:
     attention: list[dict] = []
+    private = {
+        instance.id: private_entities(live[instance.id]) if config.shared else (lambda _entity: False)
+        for instance in config.instances
+    }
     seen: set[tuple[str, str]] = set()
     # The name a device goes by on the dashboard: that of its first shown entity.
     labels: dict[tuple[str, str], str] = {}
@@ -128,7 +163,7 @@ def build_dashboard(config: Config, live: dict[str, InstanceState]) -> dict:
             raise_attention(
                 instance, None,
                 severity="critical", kind="instance", title=instance.name,
-                detail=live[instance.id].error, key=None,
+                detail=shown_error(config, live[instance.id].error), key=None,
             )
 
     panels = []
@@ -180,7 +215,7 @@ def build_dashboard(config: Config, live: dict[str, InstanceState]) -> dict:
                     detail="Entity not found in Home Assistant", key=None,
                 )
         for entity_id, state in live[instance.id].states.items():
-            is_battery = _is_watched_battery(instance, entity_id, state)
+            is_battery = _is_watched_battery(instance, entity_id, state) and not private[instance.id](entity_id)
             watched = _matches(config.attention.watch, instance, entity_id)
             raw = state.get("state")
             if (is_battery or watched) and raw == "unavailable":
@@ -204,6 +239,7 @@ def build_dashboard(config: Config, live: dict[str, InstanceState]) -> dict:
 
     return {
         "demo": config.demo,
+        "shared": config.shared is not None,
         "home": config.home.id,
         "poll_interval": config.poll_interval,
         "stale_after": config.stale_after * 60,
@@ -212,7 +248,7 @@ def build_dashboard(config: Config, live: dict[str, InstanceState]) -> dict:
                 "id": instance.id,
                 "name": instance.name,
                 "status": live[instance.id].status,
-                "error": live[instance.id].error,
+                "error": shown_error(config, live[instance.id].error),
                 "last_update": live[instance.id].last_ok,
                 # seconds since the instance last answered (or, if it never did, since startup)
                 "age": time.time() - (live[instance.id].last_ok or live[instance.id].created),
@@ -239,7 +275,7 @@ def build_dashboard(config: Config, live: dict[str, InstanceState]) -> dict:
             for instance in config.instances if instance.power is not None
         ],
         "batteries": [
-            _battery_panel(instance, live[instance.id], config.attention, label)
+            _battery_panel(instance, live[instance.id], config.attention, label, private[instance.id])
             for instance in config.instances if instance.batteries is not None or instance.all_batteries
         ],
         "attention": attention,
@@ -449,7 +485,7 @@ def _is_watched_battery(instance: Instance, entity_id: str, state: dict) -> bool
     return _attrs(state).get("device_class") == "battery"
 
 
-def _battery_panel(instance: Instance, live: InstanceState, attention: Attention, label) -> dict:
+def _battery_panel(instance: Instance, live: InstanceState, attention: Attention, label, private=lambda _e: False) -> dict:
     """The battery sensors an instance lists (or all it has, if it asks for that), emptiest first."""
     entities: list[str] = []
     if instance.batteries is None:
@@ -460,6 +496,8 @@ def _battery_panel(instance: Instance, live: InstanceState, attention: Attention
 
     items = []
     for entity_id in entities:
+        if private(entity_id):
+            continue
         state = live.states.get(entity_id)
         raw = state.get("state") if state else None
         level = to_float(raw)

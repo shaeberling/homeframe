@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from .config import Config, Instance
 from .dashboard import (
     OFFLINE_STATES, InstanceState, activity_item, activity_state, build_dashboard, humidity_of, last_real_change,
-    resolve_panels,
+    resolve_panels, shown_error,
 )
 from .demo import DemoClient
 from .ha import HAClient, Series, describe_error, parse_time
@@ -67,8 +67,12 @@ class Hub:
         self._agenda_at: float = 0
         self._todos_key: tuple | None = None
         self._todos_at: float = 0
+        self._refresh_lock = asyncio.Lock()
+        self._refreshed_at: float = 0
 
     async def start(self) -> None:
+        if self.config.shared:
+            return  # refreshed by the requests themselves, see refresh()
         self._tasks = [asyncio.create_task(self._poll(i)) for i in self.config.instances]
         # Polling stays as the safety net; pushed changes make doors and motion immediate.
         self._tasks += [
@@ -84,31 +88,49 @@ class Hub:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         await asyncio.gather(*(c.close() for c in self._clients.values()))
 
+    async def refresh(self) -> None:
+        """Bring a shared dashboard up to date, at most once per poll interval.
+
+        It runs nothing in the background: a host that bills by request, such
+        as Cloud Run, may freeze the process between requests. Requests that
+        come in meanwhile wait for the same answer.
+        """
+        if not self.config.shared:
+            return
+        async with self._refresh_lock:
+            if time.time() - self._refreshed_at < self.config.poll_interval:
+                return
+            await asyncio.gather(*(self._update(i) for i in self.config.instances))
+            self._refreshed_at = time.time()
+
     async def _poll(self, instance: Instance) -> None:
-        live = self._live[instance.id]
         while True:
-            try:
-                states = await self._clients[instance.id].states()
-                live.states = merge_states(live.states, states)
-                if live.error or not live.last_ok:
-                    log.info("%s: connected, %d entities", instance.name, len(states))
-                live.last_ok = time.time()
-                live.error = None
-            except Exception as error:  # keep polling whatever goes wrong
-                message = describe_error(error, instance)
-                if message != live.error:
-                    log.warning("%s: %s", instance.name, message)
-                live.error = message
-            else:
-                await self._follow_screen(instance)
-                await self._refresh_activity_times(instance)
-                await self._refresh_time_zone(instance)
-                await self._refresh_devices(instance)
-                await self._refresh_rooms(instance)
-                await self._refresh_forecast(instance)
-                await self._refresh_agenda(instance)
-                await self._refresh_todos(instance)
+            await self._update(instance)
             await asyncio.sleep(self.config.poll_interval)
+
+    async def _update(self, instance: Instance) -> None:
+        live = self._live[instance.id]
+        try:
+            states = await self._clients[instance.id].states()
+            live.states = merge_states(live.states, states)
+            if live.error or not live.last_ok:
+                log.info("%s: connected, %d entities", instance.name, len(states))
+            live.last_ok = time.time()
+            live.error = None
+        except Exception as error:  # keep polling whatever goes wrong
+            message = describe_error(error, instance)
+            if message != live.error:
+                log.warning("%s: %s", instance.name, message)
+            live.error = message
+            return
+        await self._follow_screen(instance)
+        await self._refresh_activity_times(instance)
+        await self._refresh_time_zone(instance)
+        await self._refresh_devices(instance)
+        await self._refresh_rooms(instance)
+        await self._refresh_forecast(instance)
+        await self._refresh_agenda(instance)
+        await self._refresh_todos(instance)
 
     async def _listen(self, instance: Instance) -> None:
         """Keep a push connection to the instance open and apply what it reports."""
@@ -412,7 +434,7 @@ class Hub:
         errors: dict[str, str] = {}
         for instance_id, result in zip(instance_ids, results):
             if isinstance(result, Exception):
-                errors[instance_id] = describe_error(result, self.config.instance(instance_id))
+                errors[instance_id] = shown_error(self.config, describe_error(result, self.config.instance(instance_id)))
                 continue
             for entity_id, points in result.items():
                 series[f"{instance_id}:{entity_id}"] = downsample(points, start.timestamp(), end.timestamp())

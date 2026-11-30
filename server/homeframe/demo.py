@@ -460,6 +460,8 @@ class DemoClient:
         # A sensor's temperature, humidity and battery entities belong to one device.
         devices = {e: e.split(".", 1)[1].removesuffix("_temperature") for e, *_ in TEMPERATURES[self.instance.id]}
         devices |= {e: e.split(".", 1)[1].removesuffix("_battery") for e, *_ in BATTERIES[self.instance.id]}
+        # So is a door or motion sensor's battery; a shared dashboard leaves those out.
+        devices |= {e: e.split(".", 1)[1] for e, *_ in ACTIVITY[self.instance.id]}
         devices |= {humidity: devices[temperature] for temperature, humidity, _ in HUMIDITY[self.instance.id]}
         return devices
 

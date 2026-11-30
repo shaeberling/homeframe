@@ -1,0 +1,173 @@
+# Sharing a house
+
+A second dashboard, for people outside the house: the weather, the
+temperatures with their history and the batteries of one house, with nothing
+about the people in it. It runs apart from your own dashboard, typically on
+Google Cloud Run, where it costs nothing while nobody is looking.
+
+## What it shows, and what it doesn't
+
+The shared dashboard is the same page, from the same server, started in
+*shared* mode (`shared:` in its config, or `--shared`). Whatever else the
+config says, that mode leaves out:
+
+- **people and places**: no `people`, no `places`;
+- **doors, motion and shades**: no `activity`;
+- **the calendar and to-do lists** (the frame's), and the frame itself;
+- **batteries of devices that tell when people come and go**: those of a
+  motion, occupancy, presence, door, window or garage door sensor, and of a
+  phone (a device with a `device_tracker`). A battery sensor whose device
+  Home Assistant doesn't name is left out too.
+
+It serves the page, `/api/dashboard`, `/api/history` and `/healthz`, and
+answers every other route with a 404. Errors don't say where Home Assistant
+is (the server's log does).
+
+What remains is up to the config, as usual: `panels`, `batteries`, the
+weather, and `lights` or `power` if you add them. Lights and power show
+whether someone is home too, so think twice before you do.
+
+It also works differently: nothing runs in the background. A request asks
+Home Assistant for news if the last answer is older than
+`server.poll_interval`, and every viewer in the meantime gets the same
+answer. Pages poll at that interval; there are no push updates, which a
+shared dashboard without doors and motion doesn't need.
+
+## Who can see it
+
+With `shared.key` set, the link has to carry the key once:
+
+```
+https://homeframe-abc123-uc.a.run.app/?key=<the key>
+```
+
+The server answers it with a cookie and drops the key from the address bar;
+anyone without either gets a 403. Anyone you send the link to can pass it on,
+so treat it like a password. To shut everybody out, change the key.
+
+Generate one with:
+
+```sh
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+```
+
+## The token
+
+Home Assistant has no read-only tokens: whoever holds one can switch things,
+not only read them. Give the shared dashboard its own:
+
+1. In Home Assistant, **Settings → People → Users → Add user**, for example
+   *Dashboard viewer*. Leave *Administrator* off, and *Can only log in from
+   the local network* off as well.
+2. Log in as that user (a private browser window), open its profile →
+   **Security → Long-lived access tokens → Create token**.
+
+The token is only ever in Secret Manager and the running service; homeframe
+never writes to Home Assistant. To revoke it, delete the token, or the user.
+
+## The config
+
+A config file of its own, outside the repository — say
+`~/homeframe-shared.yaml`:
+
+```yaml
+server:
+  poll_interval: 30          # how fresh the values are, at most
+
+instances:
+  - id: home
+    name: Home
+    url: https://home.example.com      # must be reachable from the internet
+    token: "THE VIEWER'S TOKEN"
+    batteries: all
+
+panels:
+  - title: Temperatures
+    sensors:
+      - sensor.living_room_temperature
+      - entity: sensor.basement_temperature
+        humidity: sensor.basement_humidity
+
+shared:
+  key: "THE_KEY"
+```
+
+Try it locally first:
+
+```sh
+cd server
+.venv/bin/python -m homeframe --config ~/homeframe-shared.yaml --port 8092
+open "http://localhost:8092/?key=THE_KEY"
+```
+
+To see shared mode without a Home Assistant: `--demo --shared`.
+
+## Deploying to Cloud Run
+
+Once, with the [gcloud CLI](https://cloud.google.com/sdk/docs/install)
+logged in (`gcloud auth login`) and a project with billing set:
+
+```sh
+gcloud config set project YOUR_PROJECT
+gcloud config set run/region us-central1
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
+    artifactregistry.googleapis.com secretmanager.googleapis.com
+
+# The config, token and key included, as a secret.
+gcloud secrets create homeframe-config --data-file="$HOME/homeframe-shared.yaml"
+
+# A service account that may read that secret and nothing else.
+gcloud iam service-accounts create homeframe-shared
+PROJECT=$(gcloud config get project)
+gcloud secrets add-iam-policy-binding homeframe-config \
+    --member="serviceAccount:homeframe-shared@$PROJECT.iam.gserviceaccount.com" \
+    --role=roles/secretmanager.secretAccessor
+```
+
+Then, from the repository root, to deploy and after every change:
+
+```sh
+gcloud run deploy homeframe --source server \
+    --service-account="homeframe-shared@$(gcloud config get project).iam.gserviceaccount.com" \
+    --set-secrets=/secrets/config.yaml=homeframe-config:latest \
+    --allow-unauthenticated \
+    --max-instances=1 --cpu-boost
+```
+
+- `--source server` builds `server/Dockerfile` in Cloud Build. Only the code
+  is uploaded: `server/.gcloudignore` keeps out every `.yaml`, so a config is
+  never part of the image.
+- `--set-secrets` mounts the config where the image looks for it.
+- `--allow-unauthenticated` lets browsers reach the service at all; the key
+  is what keeps strangers out.
+- `--max-instances=1` gives every viewer the same cache, so Home Assistant
+  is asked at most once per `poll_interval`, however many are looking.
+- `--cpu-boost` shortens the first request after a quiet spell, which starts
+  the server and asks Home Assistant before it answers (a few seconds).
+
+The deploy prints the service's URL; the link to share is that URL with
+`/?key=…`.
+
+To change the config, add a version of the secret and deploy again, so a
+new revision reads it:
+
+```sh
+gcloud secrets versions add homeframe-config --data-file="$HOME/homeframe-shared.yaml"
+gcloud run deploy homeframe --source server ...   # as above
+```
+
+Logs, including why Home Assistant isn't answering:
+
+```sh
+gcloud run services logs read homeframe --limit 50
+```
+
+## What it costs
+
+Cloud Run bills by request (the default): only while a request is being
+answered, rounded up to 100 ms, and nothing while the service is idle. A
+page left open around the clock makes a request every `poll_interval`, which
+stays well inside the monthly free tier; so do several. Cloud Build and
+Artifact Registry add cents for the image. A
+[budget alert](https://cloud.google.com/billing/docs/how-to/budgets) on the
+project is still a good idea.

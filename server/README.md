@@ -77,6 +77,11 @@ See `config.example.yaml` for every option. In short:
 - `frame` — which house the frame hangs in, orientation, threshold, dithering,
   locale and clock, and the token guarding `/frame.bin`.
 - `services` — where the frame's calendar and to-do list come from.
+- `shared` — makes this a dashboard for other people: no people, doors,
+  motion or calendar, only the page's own routes, Home Assistant asked only
+  while someone looks, and optionally a key in the link. See
+  [docs/sharing.md](../docs/sharing.md); `--shared` does the same from the
+  command line.
 
 Restart the server after editing the config.
 
@@ -268,4 +273,5 @@ homeframe/frame/device.py  telemetry the device reports with each fetch
 web/dashboard/             the web dashboard (plain HTML/CSS/JS, no build step)
 web/frame/                 the frame page
 tests/                     pytest
+Dockerfile                 the shared dashboard's image, for Cloud Run
 ```

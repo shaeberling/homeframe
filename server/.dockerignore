@@ -1,0 +1,9 @@
+# Only the code goes into the image. Above all never a config: it holds tokens.
+**/*.yaml
+.venv/
+cache/
+images/
+tests/
+deploy/
+**/__pycache__/
+.pytest_cache/
