@@ -111,7 +111,11 @@ To see shared mode without a Home Assistant: `--demo --shared`.
 ## Deploying to Cloud Run
 
 Once, with the [gcloud CLI](https://cloud.google.com/sdk/docs/install)
-logged in (`gcloud auth login`) and a project with billing set:
+logged in (`gcloud auth login`) and a project with billing set. A billing
+account pays for only a few projects at first (five); if linking a new one
+fails with *Cloud billing quota exceeded*, use a project that already has
+billing (everything below is named `homeframe…` and keeps to itself), or
+ask Google for more.
 
 ```sh
 gcloud config set project YOUR_PROJECT
@@ -150,6 +154,11 @@ gcloud run deploy homeframe --source server \
   is asked at most once per `poll_interval`, however many are looking.
 - `--cpu-boost` shortens the first request after a quiet spell, which starts
   the server and asks Home Assistant before it answers (a few seconds).
+
+On Cloud Run, `/healthz` never reaches the server: Google's front end keeps
+some paths ending in `z` for itself and answers them with its own 404.
+Nothing there needs it; Cloud Run checks that the server listens on its
+port instead.
 
 The deploy prints the service's URL; the link to share is that URL with
 `/#key=…`.
