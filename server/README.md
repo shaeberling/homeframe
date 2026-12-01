@@ -43,6 +43,7 @@ the frame only ever talk to this server.
 | `/api/frame` | The JSON the frame renders from. |
 | `/api/dashboard`, `/api/history`, `/api/events` | The JSON behind the web dashboard. |
 | `/api/stream` | Server-sent events: a `change` whenever a door or motion sensor changes, and the server's `version`. |
+| `/api/key` | A shared dashboard only: trades the key from its link for a cookie. |
 | `/healthz` | Liveness. |
 
 Append `?fresh=1` to `/preview.png` or `/frame.bin` to bypass the render cache.

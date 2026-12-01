@@ -64,6 +64,7 @@ const state = {
   people: null,
   stream: false,
   version: null,  // the server's, to reload when it changes
+  locked: false,  // a shared dashboard opened without its key
   activity: null,
   detail: null,     // sensor overlay: { key, hours, history }
   receivedAt: Date.now(),  // last answer from the dashboard server (page load until there is one)
@@ -1335,6 +1336,7 @@ function render() {
 async function refreshDashboard() {
   try {
     const response = await fetch('/api/dashboard');
+    if (response.status === 403) return lockOut();
     if (!response.ok) throw new Error(response.statusText);
     state.dash = await response.json();
     state.receivedAt = Date.now();
@@ -1346,6 +1348,33 @@ async function refreshDashboard() {
     state.unreachable = true;
   }
   renderFreshness();
+}
+
+// A shared link carries its key after '#', which browsers never send, so no
+// request log keeps it. Trade it for a cookie once, and drop it from the
+// address bar.
+async function unlock() {
+  const key = new URLSearchParams(location.hash.slice(1)).get('key');
+  if (!key) return;
+  try {
+    const response = await fetch('/api/key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }),
+    });
+    if (response.ok) history.replaceState(null, '', location.pathname + location.search);
+  } catch (error) {
+    console.error('unlocking failed', error);
+  }
+}
+
+// A shared dashboard without its key (or whose key has changed): keep nothing
+// of the house on screen.
+function lockOut() {
+  if (state.dash) {
+    location.reload();
+    return;
+  }
+  state.locked = true;
+  $('#panels').replaceChildren(h('p', { class: 'placeholder' }, 'This dashboard opens with the link it was shared with'));
 }
 
 // The server's version changes when it restarts (new config or code) or a
@@ -1405,13 +1434,16 @@ setInterval(tickClock, 1000);
 setInterval(renderFreshness, 1000);
 
 // What kind of server this is only shows in its first answer.
+await unlock();
 await refreshDashboard();
-while (!state.dash) {
+while (!state.dash && !state.locked) {
   await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   await refreshDashboard();
 }
-startUpdates();
-setInterval(refreshHistory, HISTORY_REFRESH_MS);
+if (state.dash) {
+  startUpdates();
+  setInterval(refreshHistory, HISTORY_REFRESH_MS);
+}
 
 let resizeFrame = 0;
 new ResizeObserver(() => {

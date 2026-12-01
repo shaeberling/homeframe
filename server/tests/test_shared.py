@@ -115,17 +115,22 @@ def test_a_shared_dashboard_asks_home_assistant_at_most_once_per_poll_interval()
 
 def test_a_shared_dashboard_answers_only_what_the_page_needs_and_only_with_its_key():
     config = share(demo_config(), Shared(key="open-sesame"))
-    with TestClient(create_app(config, 8080), follow_redirects=False) as client:
-        assert client.get("/healthz").status_code == 200
-        assert client.get("/").status_code == 403
-        assert client.get("/?key=wrong").status_code == 403
+    with TestClient(create_app(config, 8080)) as client:
+        # The page is as public as the repository; the house is not.
+        for path in ("/", "/app.js", "/style.css", "/healthz"):
+            assert client.get(path).status_code == 200, path
+        assert client.get("/api/dashboard").status_code == 403
+        assert client.get("/api/history?hours=24").status_code == 403
+        # A key in the address would end up in request logs: it counts for nothing.
+        assert client.get("/api/dashboard?key=open-sesame").status_code == 403
 
-        answer = client.get("/?key=open-sesame")
-        assert answer.status_code == 303 and answer.headers["location"] == "/"
+        assert client.post("/api/key", json={"key": "wrong"}).status_code == 403
+        assert client.post("/api/key", json=["open-sesame"]).status_code == 403
+        assert client.post("/api/key", content=b"open-sesame").status_code == 403
+        assert KEY_COOKIE not in client.cookies
+
+        assert client.post("/api/key", json={"key": "open-sesame"}).status_code == 204
         assert client.cookies.get(KEY_COOKIE) == "open-sesame"
-
-        assert client.get("/").status_code == 200
-        assert client.get("/app.js").status_code == 200
         dashboard = client.get("/api/dashboard").json()
         assert dashboard["shared"] and dashboard["version"]
         assert client.get("/api/history?hours=24").status_code == 200

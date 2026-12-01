@@ -19,9 +19,9 @@ config says, that mode leaves out:
   phone (a device with a `device_tracker`). A battery sensor whose device
   Home Assistant doesn't name is left out too.
 
-It serves the page, `/api/dashboard`, `/api/history` and `/healthz`, and
-answers every other route with a 404. Errors don't say where Home Assistant
-is (the server's log does).
+It serves the page, `/api/dashboard`, `/api/history`, `/api/key` (see
+below) and `/healthz`, and answers every other route with a 404. Errors
+don't say where Home Assistant is (the server's log does).
 
 What remains is up to the config, as usual: `panels`, `batteries`, the
 weather, and `lights` or `power` if you add them. Lights and power show
@@ -35,15 +35,21 @@ shared dashboard without doors and motion doesn't need.
 
 ## Who can see it
 
-With `shared.key` set, the link has to carry the key once:
+With `shared.key` set, the link carries the key after a `#`:
 
 ```
-https://homeframe-abc123-uc.a.run.app/?key=<the key>
+https://homeframe-abc123-uc.a.run.app/#key=<the key>
 ```
 
-The server answers it with a cookie and drops the key from the address bar;
-anyone without either gets a 403. Anyone you send the link to can pass it on,
-so treat it like a password. To shut everybody out, change the key.
+Browsers never send what follows the `#` to a server, so the key ends up in
+no request log; Cloud Run, for one, logs the address of every request. The
+page hands the key to the server once, gets a cookie for it, and drops it
+from the address bar. Without the key or the cookie, the page only says how
+to get in: its files are as public as this repository, the house's data
+isn't.
+
+Anyone you send the link to can pass it on, so treat it like a password. To
+shut everybody out, change the key; open pages then empty themselves.
 
 Generate one with:
 
@@ -97,7 +103,7 @@ Try it locally first:
 ```sh
 cd server
 .venv/bin/python -m homeframe --config ~/homeframe-shared.yaml --port 8092
-open "http://localhost:8092/?key=THE_KEY"
+open "http://localhost:8092/#key=THE_KEY"
 ```
 
 To see shared mode without a Home Assistant: `--demo --shared`.
@@ -146,7 +152,7 @@ gcloud run deploy homeframe --source server \
   the server and asks Home Assistant before it answers (a few seconds).
 
 The deploy prints the service's URL; the link to share is that URL with
-`/?key=…`.
+`/#key=…`.
 
 To change the config, add a version of the secret and deploy again, so a
 new revision reads it:

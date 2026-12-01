@@ -182,7 +182,8 @@ class Screen:
 class Shared:
     """A copy of the dashboard for other people, such as one run on Cloud Run."""
 
-    # When set, the link has to carry ?key=<key> once; the browser keeps it in a cookie.
+    # When set, the house's data needs it: the link carries #key=<key>, and the
+    # page trades that for a cookie.
     key: str = ""
 
 

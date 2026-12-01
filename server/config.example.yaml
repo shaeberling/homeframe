@@ -16,9 +16,10 @@ server:
 # looking (at most every poll_interval), and has no live push updates.
 #
 # shared:
-#   key: "a-long-random-string"   # optional: the link must carry ?key=<key> once
-#                                 # (https://<host>/?key=...); without a key,
-#                                 # anyone who knows the address can look
+#   key: "a-long-random-string"   # optional: the house's data needs it, and the
+#                                 # link carries it (https://<host>/#key=...);
+#                                 # without a key, anyone who knows the address
+#                                 # can look
 
 # Create a token in Home Assistant under
 #   Profile → Security → Long-lived access tokens
