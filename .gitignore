@@ -6,6 +6,9 @@ firmware/include/secrets.h
 # configs, such as a shared dashboard's (docs/sharing.md).
 server/config.yaml
 server/config-*.yaml
+# The Worker's real addresses (docs/sharing.md), and wrangler's own state.
+server/deploy/cloudflare/wrangler.toml
+.wrangler/
 server/.venv/
 server/cache/
 __pycache__/

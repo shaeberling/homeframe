@@ -164,7 +164,7 @@ Nothing there needs it; Cloud Run checks that the server listens on its
 port instead.
 
 The deploy prints the service's URL; the link to share is that URL with
-`/#key=…`.
+`/#key=…`, or a domain of your own (below).
 
 To change the config, add a version of the secret and deploy again, so a
 new revision reads it:
@@ -179,6 +179,28 @@ Logs, including why Home Assistant isn't answering:
 ```sh
 gcloud run services logs read homeframe --limit 50
 ```
+
+## A domain of your own
+
+Cloud Run maps a domain of your own only in some regions, and only as a
+preview; Google's load balancer, the supported way, costs about $18 a month.
+With the domain on Cloudflare, a Worker does it for free:
+`server/deploy/cloudflare/worker.js` passes every request for, say,
+`dash.example.com` on to the service's `run.app` address.
+
+```sh
+cd server/deploy/cloudflare
+cp wrangler.example.toml wrangler.toml   # your domain and the service's address; git-ignored
+npx wrangler login
+npx wrangler deploy
+```
+
+Cloudflare creates the domain's DNS record and certificate, and the link
+becomes `https://dash.example.com/#key=…`; the `run.app` one keeps working.
+The Worker turns plain http into https, so the key never travels
+unencrypted, and keeps nothing in Cloudflare's cache. Cloudflare's free plan
+allows 100,000 requests a day; a page open around the clock makes about
+3,000 with a `poll_interval` of 30 seconds.
 
 ## What it costs
 
