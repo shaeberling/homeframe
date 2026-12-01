@@ -272,6 +272,14 @@ button { font: inherit; color: inherit; }
 .panel-head .tag,
 .wx-head .tag { color: var(--accent); border: 1px solid var(--line-strong); padding: 3px 6px; border-radius: 2px; font-size: 10px; }
 .panel-head .panel-note { margin-left: auto; }
+/* Never broken over two lines: in a narrow column a long house name gives
+   way, and the note only once the name is down to its minimum. Flexbox shares
+   the shortage by shrink factor, so the name's must dwarf the note's: even a
+   fraction of a pixel puts an ellipsis on the note. */
+.panel-head h2 { flex-shrink: 0; }
+.panel-head .tag,
+.panel-head .panel-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-head .tag { flex-shrink: 100000; min-width: 4em; }
 
 .gauges {
   display: grid;
