@@ -74,7 +74,8 @@ never writes to Home Assistant. To revoke it, delete the token, or the user.
 ## The config
 
 A config file of its own, outside the repository — say
-`~/homeframe-shared.yaml`:
+`~/homeframe-shared.yaml` — or next to the main one as
+`server/config-<name>.yaml`, which git ignores as well:
 
 ```yaml
 server:

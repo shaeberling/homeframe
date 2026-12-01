@@ -2,8 +2,10 @@
 .pio/
 firmware/include/secrets.h
 
-# Holds Home Assistant access tokens: never commit.
+# Hold Home Assistant access tokens: never commit. config-*.yaml are further
+# configs, such as a shared dashboard's (docs/sharing.md).
 server/config.yaml
+server/config-*.yaml
 server/.venv/
 server/cache/
 __pycache__/
