@@ -21,10 +21,10 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import Config, ConfigError, load_config, share
+from .config import Config, ConfigError, language, load_config, share
 from .demo import demo_config
 from .frame.device import record_telemetry
 from .frame.pack import FRAME_BYTES, PANEL_HEIGHT, PANEL_WIDTH, Packed
@@ -147,6 +147,15 @@ def create_app(config: Config, port: int) -> FastAPI:
         add_sharing(app, config.shared.key)
 
     # --- web dashboard ------------------------------------------------------
+
+    @app.get("/")
+    @app.get("/index.html")
+    async def page():
+        # The page's language goes into <html lang>, where its script reads it
+        # before anything else, even on a shared page that is still locked.
+        html = (WEB / "dashboard" / "index.html").read_text()
+        html = html.replace('<html lang="en">', f'<html lang="{config.language}">', 1)
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/dashboard")
     async def dashboard():
@@ -279,6 +288,7 @@ def main() -> None:
     parser.add_argument("--shared", action="store_true", help="the dashboard for other people, as with `shared:` in the config")
     parser.add_argument("--host", help="override server.host from the config")
     parser.add_argument("--port", type=int, help="override server.port from the config")
+    parser.add_argument("--language", help="override the dashboard's language from the config (en, de)")
     args = parser.parse_args()
 
     if args.demo:
@@ -297,6 +307,11 @@ def main() -> None:
 
     if args.shared:
         config = share(config)
+    if args.language:
+        try:
+            config.language = language(args.language)
+        except ConfigError as error:
+            sys.exit(f"--language: {error}")
     config.host = args.host or config.host
     port = args.port or config.port
 

@@ -81,6 +81,8 @@ A config file of its own, outside the repository — say
 server:
   poll_interval: 30          # how fresh the values are, at most
 
+language: en                 # or de
+
 instances:
   - id: home
     name: Home

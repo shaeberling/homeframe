@@ -8,6 +8,10 @@ server:
   poll_interval: 15    # seconds between state refreshes from Home Assistant
   stale_after: 15      # minutes without an update before the dashboard pulses a warning
 
+# The web dashboard's language: en (the default) or de. Dates and numbers are
+# written that language's way too. The e-paper frame stays English.
+# language: de
+
 # A dashboard for other people, run apart from your own, such as on Cloud Run
 # (docs/sharing.md). It shows no people or places, no doors or motion, no
 # calendar or to-dos, and no battery of a device that senses motion, presence

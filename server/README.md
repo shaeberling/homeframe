@@ -78,6 +78,8 @@ See `config.example.yaml` for every option. In short:
 - `frame` — which house the frame hangs in, orientation, threshold, dithering,
   locale and clock, and the token guarding `/frame.bin`.
 - `services` — where the frame's calendar and to-do list come from.
+- `language` — the web dashboard's language, `en` (default) or `de`, dates
+  and numbers included; `--language` does the same from the command line.
 - `shared` — makes this a dashboard for other people: no people, doors,
   motion or calendar, only the page's own routes, Home Assistant asked only
   while someone looks, and optionally a key in the link. See

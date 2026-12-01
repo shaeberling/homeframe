@@ -45,6 +45,7 @@ cd server
 .venv/bin/python -m pytest -q tests              # unit tests
 .venv/bin/python -c "import homeframe.app"       # import check before a restart
 .venv/bin/python -m homeframe --demo --port 8091 # synthetic data, no Home Assistant
+.venv/bin/python -m homeframe --demo --language de --port 8092  # the same in German
 ```
 
 - Config changes: every option is documented in `config.example.yaml` —
@@ -69,6 +70,15 @@ cd server
 - Dashboard JS builds DOM with the `h()` / `s()` helpers and re-renders a
   section only when its data signature changes. Colours are CSS custom
   properties on `:root`.
+- **Every UI text comes in English and German, in the same change.** Write
+  it in English inside `t('…')` (or mark it `data-t` in `index.html`) and
+  add its German to `GERMAN` in `web/dashboard/i18n.js`; a changed English
+  text needs its German changed too. Text the server writes into the
+  dashboard's data (attention details, where people are, connection errors)
+  stays English there and is translated in the page: add or change its
+  template in `GERMAN_FROM_SERVER` along with it. `tests/test_language.py`
+  fails for a text without German. German runs longer: check that it still
+  fits with `--demo --language de`.
 - Home Assistant is only read, never written to.
 - Commit messages: `area: what changed`, lower case (`dashboard: …`,
   `server: …`, `docs: …`), with a body that says why.

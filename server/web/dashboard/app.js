@@ -1,15 +1,17 @@
+import { fromServer, locale, number, t, translatePage } from './i18n.js';
+
 const POLL_MS = 5000;
 const HISTORY_REFRESH_MS = 120000;
 const RANGES = [
-  { hours: 6, label: '6H' },
-  { hours: 24, label: '24H' },
-  { hours: 168, label: '7D' },
-  { hours: 720, label: '30D' },
+  { hours: 6, label: t('6H') },
+  { hours: 24, label: t('24H') },
+  { hours: 168, label: t('7D') },
+  { hours: 720, label: t('30D') },
 ];
 // The sensor overlay looks further back; six hours is too short to be worth a button there.
 const DETAIL_RANGES = RANGES.filter((range) => range.hours >= 24);
-const STATUS_LABEL = { ok: 'Nominal', low: 'Low', critical: 'Critical', offline: 'Offline', nodata: 'No data' };
-const KIND_LABEL = { offline: 'Offline', battery: 'Battery', temperature: 'Temperature', instance: 'Instance down' };
+const STATUS_LABEL = { ok: t('Nominal'), low: t('Low'), critical: t('Critical'), offline: t('Offline'), nodata: t('No data') };
+const KIND_LABEL = { offline: t('Offline'), battery: t('Battery'), temperature: t('Temperature'), instance: t('Instance down') };
 const ICONS = {
   offline: '<path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.5a10.5 10.5 0 0 1 14 0"/><path d="M8.5 16a6 6 0 0 1 7 0"/><path d="M12 19.5h.01"/><path d="M3 3l18 18"/>',
   battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 10.5v3"/><path d="M5.5 10.5v3"/>',
@@ -40,10 +42,10 @@ const WEATHER_ICONS = {
 };
 WEATHER_ICONS['windy-variant'] = WEATHER_ICONS.windy;
 const WEATHER_LABEL = {
-  sunny: 'Sunny', 'clear-night': 'Clear night', partlycloudy: 'Partly cloudy', cloudy: 'Cloudy', fog: 'Fog',
-  rainy: 'Rain', pouring: 'Heavy rain', snowy: 'Snow', 'snowy-rainy': 'Sleet', hail: 'Hail',
-  lightning: 'Thunderstorm', 'lightning-rainy': 'Thunderstorm with rain', windy: 'Windy', 'windy-variant': 'Windy',
-  exceptional: 'Exceptional conditions',
+  sunny: t('Sunny'), 'clear-night': t('Clear night'), partlycloudy: t('Partly cloudy'), cloudy: t('Cloudy'), fog: t('Fog'),
+  rainy: t('Rain'), pouring: t('Heavy rain'), snowy: t('Snow'), 'snowy-rainy': t('Sleet'), hail: t('Hail'),
+  lightning: t('Thunderstorm'), 'lightning-rainy': t('Thunderstorm with rain'), windy: t('Windy'), 'windy-variant': t('Windy'),
+  exceptional: t('Exceptional conditions'),
 };
 
 const GAUGE = { cx: 100, cy: 96, r: 76, from: 135, sweep: 270 };
@@ -131,9 +133,9 @@ const weatherIcon = (condition) => strokeIcon(WEATHER_ICONS[condition] || WEATHE
 
 // ── Formatting ───────────────────────────────────────────────
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
-const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-const dateFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const timeFormat = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+const dayFormat = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short' });
+const dateFormat = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
 // The same two formats for a place in another time zone than the browser's.
 const zoneFormats = new Map();
@@ -141,8 +143,8 @@ function formatsIn(zone) {
   if (!zone) return { time: timeFormat, day: dayFormat };
   if (!zoneFormats.has(zone)) {
     zoneFormats.set(zone, {
-      time: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: zone }),
-      day: new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: zone }),
+      time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: zone }),
+      day: new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: zone }),
     });
   }
   return zoneFormats.get(zone);
@@ -154,22 +156,25 @@ function minutesIn(zone, when) {
   return (hours % 24) * 60 + minutes;
 }
 
-const num = (value, digits = 1) => (value == null ? '—' : value.toFixed(digits));
+const num = (value, digits = 1) => (value == null ? '—' : number(value, digits));
 const withUnit = (value, unit) => (value == null ? '—' : `${num(value)}${unit ? ' ' + unit : ''}`);
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
 
 // "12 min", "3 h 05 min", "4 days"; nothing for less than a minute and a half.
-function elapsed(seconds) {
+// Some languages say days differently after "for" or "ago", where it is used
+// unless `since` is false.
+function elapsed(seconds, { since = true } = {}) {
   if (seconds < 90) return null;
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return t('{n} min', { n: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h ${String(minutes % 60).padStart(2, '0')} min`;
-  return `${Math.floor(hours / 24)} days`;
+  if (hours < 48) return t('{h} h {m} min', { h: hours, m: String(minutes % 60).padStart(2, '0') });
+  const n = Math.floor(hours / 24);
+  return since ? t('{n} days|since', { n }) : t('{n} days', { n });
 }
 
-const duration = (seconds) => { const span = elapsed(seconds); return span ? `for ${span}` : 'just now'; };
-const ago = (seconds) => { const span = elapsed(seconds); return span ? `${span} ago` : 'just now'; };
+const duration = (seconds) => { const span = elapsed(seconds); return span ? t('for {span}', { span }) : t('just now'); };
+const ago = (seconds) => { const span = elapsed(seconds); return span ? t('{span} ago', { span }) : t('just now'); };
 
 function loadHours() {
   try {
@@ -186,7 +191,7 @@ function loadFlag(name) {
 // ── Top bar ──────────────────────────────────────────────────
 
 function renderRange() {
-  const toggle = h('button', { type: 'button', 'aria-pressed': String(state.showCharts), onclick: toggleCharts }, 'Charts');
+  const toggle = h('button', { type: 'button', 'aria-pressed': String(state.showCharts), onclick: toggleCharts }, t('Charts'));
   const ranges = RANGES.map((range) => h('button', {
     type: 'button',
     'aria-pressed': String(range.hours === state.hours),
@@ -218,8 +223,8 @@ function setHours(hours) {
 const serverSilence = () => (Date.now() - state.receivedAt) / 1000;
 const dataAge = (instance) => instance.age + serverSilence();
 const staleAfter = () => state.dash?.stale_after ?? 900;
-const span = (seconds) => elapsed(seconds) || '1 min';
-const forSpan = (seconds) => (seconds < 60 ? '' : ` for ${span(seconds)}`);
+const span = (seconds) => elapsed(seconds) || t('{n} min', { n: 1 });
+const forSpan = (seconds) => (seconds < 60 ? '' : t(' for {span}', { span: span(seconds) }));
 
 function renderInstances(instances) {
   const stale = (instance) => (dataAge(instance) >= staleAfter() ? span(dataAge(instance)) : null);
@@ -229,24 +234,25 @@ function renderInstances(instances) {
   // Whether changes are pushed over a connection that is up right now, or
   // only picked up by polling until it is back. A shared dashboard only polls.
   const shared = state.dash?.shared;
-  const link = (live, title) => h('span', { class: 'chip-link', 'data-live': live ? 'yes' : 'no', title }, live ? 'Live' : 'Polling');
+  const link = (live, title) => h('span', { class: 'chip-link', 'data-live': live ? 'yes' : 'no', title }, live ? t('Live') : t('Polling'));
   const screen = shared ? [] : [h('div', { class: 'chip', 'data-status': state.stream ? 'online' : 'connecting' },
     h('span', { class: 'chip-dot' }),
-    h('span', { class: 'chip-name' }, 'This screen'),
+    h('span', { class: 'chip-name' }, t('This screen')),
     link(state.stream, state.stream
-      ? 'The server pushes door and motion changes to this screen as they happen'
-      : 'The push connection to the server is down; this screen is polling and reconnecting'))];
+      ? t('The server pushes door and motion changes to this screen as they happen')
+      : t('The push connection to the server is down; this screen is polling and reconnecting')))];
   $('#instances').replaceChildren(...instances.map((instance) => {
     const old = stale(instance);
-    const sub = old ? `No update for ${old}`
-      : { online: `${instance.entities} entities`, error: 'Error', connecting: 'Connecting' }[instance.status];
-    return h('div', { class: 'chip', 'data-status': instance.status, 'data-stale': old ? '' : null, title: instance.error || '' },
+    const sub = old ? t('No update for {span}', { span: old })
+      : { online: t('{n} entities', { n: instance.entities }), error: t('Error'), connecting: t('Connecting') }[instance.status];
+    const { name } = instance;
+    return h('div', { class: 'chip', 'data-status': instance.status, 'data-stale': old ? '' : null, title: fromServer(instance.error) || '' },
       h('span', { class: 'chip-dot' }),
-      h('span', { class: 'chip-name' }, instance.name),
+      h('span', { class: 'chip-name' }, name),
       h('span', { class: 'chip-sub' }, sub),
       instance.status === 'online' && !shared ? link(instance.push, instance.push
-        ? `${instance.name} pushes changes to the server as they happen`
-        : `The push connection to ${instance.name} is down; the server is polling and reconnecting`) : null);
+        ? t('{name} pushes changes to the server as they happen', { name })
+        : t('The push connection to {name} is down; the server is polling and reconnecting', { name })) : null);
   }), ...screen);
 }
 
@@ -258,10 +264,10 @@ function renderFreshness() {
   const waiting = state.unreachable || serverSilence() >= staleAfter();
   const stale = serverSilence() >= staleAfter() || old.length > 0;
   const text = !stale
-    ? (state.unreachable ? 'Dashboard server not reachable — showing the last known values' : '')
+    ? (state.unreachable ? t('Dashboard server not reachable — showing the last known values') : '')
     : waiting
-      ? `No update from the dashboard server${forSpan(serverSilence())} — the values shown are old`
-      : `No update from ${old.map((i) => `${i.name}${forSpan(dataAge(i))}`).join(' · ')} — the values shown are old`;
+      ? t('No update from the dashboard server{span} — the values shown are old', { span: forSpan(serverSilence()) })
+      : t('No update from {names} — the values shown are old', { names: old.map((i) => `${i.name}${forSpan(dataAge(i))}`).join(' · ') });
   const banner = $('#banner');
   banner.hidden = !text;
   banner.classList.toggle('stale', stale);
@@ -271,7 +277,7 @@ function renderFreshness() {
 
 function tickClock() {
   const now = new Date();
-  $('#clock-time').textContent = now.toLocaleTimeString(undefined, { hour12: false });
+  $('#clock-time').textContent = now.toLocaleTimeString(locale, { hour12: false });
   $('#clock-date').textContent = dateFormat.format(now);
   document.querySelectorAll('.wx-local').forEach((node) => {
     node.textContent = timeIn(node.dataset.zone, now);
@@ -288,8 +294,8 @@ const timeIn = (zone, when) => formatsIn(zone).time.format(when);
 
 function dayLabel(time, zone) {
   const key = (when) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(when);
-  if (key(new Date(time)) === key(new Date())) return 'Today';
-  return new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: zone }).format(new Date(time));
+  if (key(new Date(time)) === key(new Date())) return t('Today');
+  return new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: zone }).format(new Date(time));
 }
 
 // How far through its own day a location is, 0 at midnight to 1 at the next.
@@ -303,7 +309,7 @@ function sunStrip(sun, zone) {
   if (sun) style.push(`--rise: ${sun.rise / 14.4}%`, `--set: ${sun.set / 14.4}%`);
   return h('div', {
     class: 'wx-sun', 'data-zone': zone, 'data-sun': sun ? 'known' : 'unknown', style: style.join('; '),
-    title: sun ? `Sunrise ${clockTime(sun.rise)} · Sunset ${clockTime(sun.set)}` : 'Sunrise and sunset unknown',
+    title: sun ? t('Sunrise {rise} · Sunset {set}', { rise: clockTime(sun.rise), set: clockTime(sun.set) }) : t('Sunrise and sunset unknown'),
   }, h('span', { class: 'wx-sun-now' }));
 }
 
@@ -313,10 +319,10 @@ const degrees = (value) => (value == null ? '—' : `${Math.round(value)}°`);
 
 // "now", "12 min", "3 h", "2 d": when a position was last reported.
 function sinceShort(seconds) {
-  if (seconds < 90) return 'now';
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h`;
-  return `${Math.floor(seconds / 86400)} d`;
+  if (seconds < 90) return null;
+  if (seconds < 3600) return t('{n} min', { n: Math.round(seconds / 60) });
+  if (seconds < 86400) return t('{n} h', { n: Math.floor(seconds / 3600) });
+  return t('{n} d', { n: Math.floor(seconds / 86400) });
 }
 
 function renderPeople(people) {
@@ -329,11 +335,14 @@ function renderPeople(people) {
   root.hidden = !people.length;
   root.replaceChildren(...people.map((person) => {
     const age = person.updated == null ? null : Math.max(0, now - person.updated);
-    const reported = person.updated ? new Date(person.updated * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
-    return h('div', { class: 'person', 'data-kind': person.kind, title: [person.entity, reported && `position reported ${reported}`].filter(Boolean).join(' · ') },
+    const reported = person.updated ? new Date(person.updated * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    const short = age == null ? null : sinceShort(age);
+    // Places and addresses are names; only "Home", "Away" and "Unknown" are the server's words.
+    const where = ['home', 'away', 'unknown'].includes(person.kind) ? fromServer(person.where) : person.where;
+    return h('div', { class: 'person', 'data-kind': person.kind, title: [person.entity, reported && t('position reported {when}', { when: reported })].filter(Boolean).join(' · ') },
       h('span', { class: 'person-name' }, person.name),
-      h('span', { class: 'person-where' }, person.where),
-      h('span', { class: 'person-age' }, age == null ? '' : sinceShort(age) === 'now' ? 'now' : `${sinceShort(age)} ago`));
+      h('span', { class: 'person-where' }, where),
+      h('span', { class: 'person-age' }, age == null ? '' : short ? t('{span} ago', { span: short }) : t('now')));
   }));
 }
 
@@ -346,8 +355,8 @@ function renderWeather(locations) {
   root.replaceChildren(...locations.map((location) => {
     const zone = location.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     const details = [
-      location.humidity != null && `Humidity ${Math.round(location.humidity)} %`,
-      location.wind_speed != null && `Wind ${Math.round(location.wind_speed)} ${location.wind_unit}`,
+      location.humidity != null && t('Humidity {n} %', { n: Math.round(location.humidity) }),
+      location.wind_speed != null && t('Wind {n} {unit}', { n: Math.round(location.wind_speed), unit: location.wind_unit }),
     ].filter(Boolean).join(' · ');
     const days = location.days.length
       ? h('ol', { class: 'wx-days' }, ...location.days.map((day) => {
@@ -360,7 +369,7 @@ function renderWeather(locations) {
             h('span', { class: 'high' }, degrees(day.high)),
             h('span', { class: 'low' }, degrees(day.low))));
       }))
-      : h('p', { class: 'wx-empty' }, 'No forecast available');
+      : h('p', { class: 'wx-empty' }, t('No forecast available'));
 
     return h('article', { class: `wx frame${location.stale ? ' stale' : ''}`, title: [location.entity, details].filter(Boolean).join('\n') },
       h('div', { class: 'wx-now' },
@@ -368,10 +377,10 @@ function renderWeather(locations) {
         h('div', {},
           h('div', { class: 'wx-head' },
             h('span', { class: 'tag' }, location.instance),
-            h('span', { class: 'label wx-local', 'data-zone': zone, title: 'Local time' }, timeIn(zone, new Date()))),
+            h('span', { class: 'label wx-local', 'data-zone': zone, title: t('Local time') }, timeIn(zone, new Date()))),
           h('div', { class: 'wx-line' },
             h('span', { class: 'wx-temp' }, num(location.temperature), h('small', {}, location.unit)),
-            h('span', { class: 'wx-condition' }, WEATHER_LABEL[location.condition] || location.condition || 'Unavailable')))),
+            h('span', { class: 'wx-condition' }, WEATHER_LABEL[location.condition] || location.condition || t('Unavailable'))))),
       days,
       sunStrip(location.sun, zone));
   }));
@@ -420,8 +429,8 @@ function updateCard(card, sensor) {
   const fraction = (value) => (value - sensor.min) / span;
 
   card.dataset.status = sensor.status;
-  card.title = sensor.note
-    || [sensor.entity, `gauge ${num(sensor.min, 0)}–${num(sensor.max, 0)} ${sensor.unit}`, card.dataset.range].filter(Boolean).join(' · ');
+  card.title = fromServer(sensor.note)
+    || [sensor.entity, t('gauge {min}–{max} {unit}', { min: num(sensor.min, 0), max: num(sensor.max, 0), unit: sensor.unit }), card.dataset.range].filter(Boolean).join(' · ');
   $('.card-name', card).textContent = sensor.name;
   $('.gauge', card).setAttribute('aria-label', `${sensor.name}: ${withUnit(live ? sensor.value : null, sensor.unit)}, ${STATUS_LABEL[sensor.status]}`);
   $('.g-value', card).textContent = live ? num(sensor.value) : '—';
@@ -440,16 +449,16 @@ function updateCard(card, sensor) {
   const extras = [];
   if (sensor.humidity) {
     const { value, unit } = sensor.humidity;
-    extras.push(h('span', {}, 'Humidity', h('b', {}, value == null ? '—' : `${Math.round(value)} ${unit}`)));
+    extras.push(h('span', {}, t('Humidity'), h('b', {}, value == null ? '—' : `${Math.round(value)} ${unit}`)));
   }
   if (sensor.climate) {
     const { mode, target, preset } = sensor.climate;
     const heating = mode && mode !== 'off';
     const setting = !mode ? '—'
-      : !heating ? 'Off'
-      : target == null ? mode : `${num(target, target % 1 ? 1 : 0)} ${sensor.unit}`;
+      : !heating ? t('Off')
+      : target == null ? t(mode) : `${num(target, target % 1 ? 1 : 0)} ${sensor.unit}`;
     // While heating, the preset (comfort, eco, …) stands in for the label.
-    extras.push(h('span', { class: heating ? 'active' : null }, (heating && preset) || 'Heating', h('b', {}, setting)));
+    extras.push(h('span', { class: heating ? 'active' : null }, (heating && preset && t(preset)) || t('Heating'), h('b', {}, setting)));
   }
   const extra = $('.card-extra', card);
   extra.hidden = !extras.length;
@@ -494,7 +503,8 @@ function renderSpark(card, points, history) {
   const { line, area } = paths(points, x, y, SPARK.bottom + 2);
   $('.spark-line', card).setAttribute('d', line);
   $('.spark-area', card).setAttribute('d', area);
-  card.dataset.range = `${RANGES.find((r) => r.hours === history.hours)?.label ?? `${history.hours}H`} low ${num(min)} / high ${num(max)}`;
+  const range = RANGES.find((r) => r.hours === history.hours)?.label ?? `${history.hours}H`;
+  card.dataset.range = t('{range} low {min} / high {max}', { range, min: num(min), max: num(max) });
 }
 
 // ── Panels ───────────────────────────────────────────────────
@@ -505,10 +515,14 @@ function gaugeColumns(count) {
   return Math.ceil(count / rows);
 }
 
+// A configured panel's title is the config's; one the server made up for a
+// house without panels is in the server's words.
+const panelTitle = (panel) => (panel.key.startsWith('auto-') ? fromServer(panel.title) : panel.title);
+
 function buildPanels(panels) {
   const root = $('#panels');
   if (!panels.length) {
-    root.replaceChildren(h('p', { class: 'placeholder' }, 'No panels configured'));
+    root.replaceChildren(h('p', { class: 'placeholder' }, t('No panels configured')));
     return;
   }
   root.replaceChildren(...panels.map((panel) => {
@@ -518,19 +532,21 @@ function buildPanels(panels) {
           ...panel.sensors.map(buildCard)),
         h('div', { class: 'chart' },
           h('div', { class: 'chart-head' },
-            h('span', { class: 'label' }, 'History'),
+            h('span', { class: 'label' }, t('History')),
             h('span', { class: 'legend' })),
           h('div', { class: 'chart-plot' })),
       ]
       : [h('p', { class: 'placeholder' })];
     return h('section', { class: 'panel frame', 'data-key': panel.key },
       h('header', { class: 'panel-head' },
-        h('h2', {}, panel.title),
+        h('h2', {}, panelTitle(panel)),
         h('span', { class: 'tag' }, panel.instance),
         h('span', { class: 'label panel-note' })),
       ...body);
   }));
 }
+
+const sensorCount = (n) => (n === 1 ? t('{n} sensor', { n }) : t('{n} sensors', { n }));
 
 function panelElement(key) {
   return $(`.panel[data-key="${CSS.escape(key)}"]`);
@@ -545,12 +561,12 @@ function updatePanels(panels) {
     const section = panelElement(panel.key);
     section.classList.toggle('stale', panel.stale);
     $('.panel-note', section).textContent = panel.stale && panel.sensors.length
-      ? 'Stale — instance unreachable'
-      : `${panel.sensors.length} sensor${panel.sensors.length === 1 ? '' : 's'}`;
+      ? t('Stale — instance unreachable')
+      : sensorCount(panel.sensors.length);
     if (!panel.sensors.length) {
       $('.placeholder', section).textContent = panel.stale
-        ? 'Instance unreachable — see Attention'
-        : 'No temperature sensors found on this instance';
+        ? t('Instance unreachable — see Attention')
+        : t('No temperature sensors found on this instance');
       continue;
     }
     for (const sensor of panel.sensors) {
@@ -584,20 +600,21 @@ function renderBatteries(panels) {
     const flagged = panel.items.filter((item) => item.status === 'low' || item.status === 'offline').length;
     return h('section', { class: `panel frame batteries${panel.stale ? ' stale' : ''}` },
       h('header', { class: 'panel-head' },
-        h('h2', {}, 'Batteries'),
+        h('h2', {}, t('Batteries')),
         h('span', { class: 'tag' }, panel.instance),
         h('span', { class: 'label panel-note' },
-          flagged ? `${flagged} of ${panel.items.length} to check` : panel.items.length ? `${panel.items.length} · all good` : '0 sensors')),
+          flagged ? t('{flagged} of {total} to check', { flagged, total: panel.items.length })
+            : panel.items.length ? t('{n} · all good', { n: panel.items.length }) : sensorCount(0))),
       // A house can have the panel before it has the sensors.
       panel.items.length === 0 ? h('p', { class: 'battery-empty' },
-        `No battery sensors in ${panel.instance} yet. They will show up here once they are added.`) :
+        t('No battery sensors in {instance} yet. They will show up here once they are added.', { instance: panel.instance })) :
       h('ul', { class: 'battery-grid' }, ...panel.items.map((item) => {
         // Offline and a bare "low" get the icon they have in the attention list
         // rather than a word; the title still says it for a pointer or a screen reader.
         const symbol = (kind, label) => h('span', { class: 'battery-icon', role: 'img', 'aria-label': label, title: label }, icon(kind));
-        const value = item.status === 'offline' ? symbol('offline', 'Offline')
+        const value = item.status === 'offline' ? symbol('offline', t('Offline'))
           : item.level != null ? `${Math.round(item.level)} %`
-          : item.status === 'low' ? symbol('battery', 'Battery low') : item.status === 'ok' ? 'OK' : '—';
+          : item.status === 'low' ? symbol('battery', t('Battery low')) : item.status === 'ok' ? t('OK') : '—';
         const width = item.status === 'offline' ? 0 : item.level ?? (item.status === 'ok' ? 100 : 0);
         return h('li', { class: 'battery', 'data-status': item.status, title: item.entity },
           h('span', { class: 'battery-name' }, item.name),
@@ -613,7 +630,7 @@ function renderBatteries(panels) {
 function formatWatts(watts) {
   if (watts == null) return '—';
   if (Math.abs(watts) < 1000) return `${Math.round(watts)} W`;
-  return `${(watts / 1000).toFixed(watts < 10000 ? 2 : 1)} kW`;
+  return `${num(watts / 1000, watts < 10000 ? 2 : 1)} kW`;
 }
 
 function renderPower(panels) {
@@ -626,12 +643,12 @@ function renderPower(panels) {
     const scale = total || Math.max(0, ...panel.circuits.map((c) => c.watts ?? 0)) || 1;
     return h('section', { class: `panel frame power${panel.stale ? ' stale' : ''}` },
       h('header', { class: 'panel-head' },
-        h('h2', {}, 'Power'),
+        h('h2', {}, t('Power')),
         h('span', { class: 'tag' }, panel.instance),
-        h('span', { class: 'label panel-note' }, panel.today != null ? `${panel.today.toFixed(1)} kWh today` : '')),
+        h('span', { class: 'label panel-note' }, panel.today != null ? t('{kwh} kWh today', { kwh: num(panel.today, 1) }) : '')),
       h('div', { class: 'power-total' },
         h('span', { class: 'power-now' }, formatWatts(total)),
-        h('span', { class: 'label' }, 'now')),
+        h('span', { class: 'label' }, t('now'))),
       h('ul', { class: 'power-grid' }, ...panel.circuits.map((circuit) => {
         const status = circuit.status ? circuit.status.toLowerCase() : null;
         return h('li', {
@@ -718,9 +735,9 @@ function renderChart(panel) {
   if (!plot || !state.showCharts) return;
   const unit = panel.sensors[0]?.unit;
   $('.legend', section).replaceChildren(
-    h('span', {}, h('i', { class: 'swatch' }), `One line per sensor${unit ? ` (${unit})` : ''} — point at the chart to tell them apart`));
+    h('span', {}, h('i', { class: 'swatch' }), t('One line per sensor{unit} — point at the chart to tell them apart', { unit: unit ? ` (${unit})` : '' })));
   if (state.history) $('.chart', section).classList.remove('loading');
-  drawChart(plot, panel.sensors, state.history, { label: panel.title });
+  drawChart(plot, panel.sensors, state.history, { label: panelTitle(panel) });
 }
 
 // Draws the history of one or more sensors into `plot`. A single sensor gets
@@ -731,12 +748,12 @@ function renderChart(panel) {
 // sensor, drawn as its own line against a scale on the right.
 function drawChart(plot, sensors, history, { label, height = CHART.height, tip = tooltip, zone, place, sun, other, extra } = {}) {
   const empty = (message) => plot.replaceChildren(h('p', { class: 'chart-empty' }, message));
-  if (!history) return empty('Loading history…');
+  if (!history) return empty(t('Loading history…'));
 
   const solo = sensors.length === 1;
   const seriesOf = (sensor) => history.series[sensor.key] || [];
   const allPoints = sensors.flatMap(seriesOf).filter((point) => point[1] != null);
-  if (!allPoints.length) return empty('No history recorded for this range');
+  if (!allPoints.length) return empty(t('No history recorded for this range'));
 
   const width = plot.getBoundingClientRect().width / scale;
   if (!width) return;
@@ -766,7 +783,7 @@ function drawChart(plot, sensors, history, { label, height = CHART.height, tip =
 
   const svg = s('svg', {
     viewBox: `0 0 ${width} ${height}`, role: 'img', class: solo ? 'solo' : null, style: `height: ${height}px`,
-    'aria-label': `${label}, last ${history.hours} hours`,
+    'aria-label': t('{label}, last {hours} hours', { label, hours: history.hours }),
   });
 
   for (let i = 0; i <= Math.round((hi - lo) / step); i++) {
@@ -827,13 +844,14 @@ function drawChart(plot, sensors, history, { label, height = CHART.height, tip =
   }
 
   // A threshold line only makes sense when the whole panel shares it.
+  const thresholdLabel = { low: (value) => t('LOW {value}', { value }), critical: (value) => t('CRITICAL {value}', { value }) };
   for (const which of ['low', 'critical']) {
     const values = new Set(sensors.map((sensor) => sensor[which]));
     const [value] = values;
     if (values.size !== 1 || value == null || value <= lo || value >= hi) continue;
     svg.append(
       s('line', { class: `threshold ${which}`, x1: left, x2: width - right, y1: y(value), y2: y(value) }),
-      s('text', { class: `threshold-label ${which}`, x: left + 6, y: y(value) - 5 }, `${which.toUpperCase()} ${num(value, 0)}`));
+      s('text', { class: `threshold-label ${which}`, x: left + 6, y: y(value) - 5 }, thresholdLabel[which](num(value, 0))));
   }
 
   if (solo) {
@@ -981,19 +999,19 @@ function drawDetail() {
   const other = here && home && here !== home && home.time_zone ? { zone: home.time_zone, name: home.name } : null;
   const history = state.detail.history?.hours === state.detail.hours ? state.detail.history : null;
   const values = (history?.series[sensor.key] || []).map((point) => point[1]).filter((value) => value != null);
-  const humidity = sensor.chart_humidity && { ...sensor.chart_humidity, name: 'Humidity' };
+  const humidity = sensor.chart_humidity && { ...sensor.chart_humidity, name: t('Humidity') };
   const damp = (humidity && history?.series[humidity.key] || []).map((point) => point[1]).filter((value) => value != null);
   const stats = (numbers, unit) => {
     const stat = (label, value) => h('span', {}, label, h('b', {}, withUnit(value, unit)));
     return [
-      stat('MIN', Math.min(...numbers)),
-      stat('AVG', numbers.reduce((a, b) => a + b, 0) / numbers.length),
-      stat('MAX', Math.max(...numbers)),
+      stat(t('MIN'), Math.min(...numbers)),
+      stat(t('AVG'), numbers.reduce((a, b) => a + b, 0) / numbers.length),
+      stat(t('MAX'), Math.max(...numbers)),
     ];
   };
   $('#detail-stats').replaceChildren(
     ...(values.length ? stats(values, sensor.unit) : []),
-    ...(damp.length ? [h('span', { class: 'chart-stats extra' }, h('span', {}, h('i', { class: 'swatch' }), 'HUMIDITY'), ...stats(damp, humidity.unit))] : []));
+    ...(damp.length ? [h('span', { class: 'chart-stats extra' }, h('span', {}, h('i', { class: 'swatch' }), t('HUMIDITY')), ...stats(damp, humidity.unit))] : []));
   drawChart($('#detail-plot'), [sensor], history, {
     label: sensor.name, height: 460, tip: $('#detail-tooltip'),
     zone: here?.time_zone, place: here?.name, sun: here?.sun, other, extra: humidity,
@@ -1002,17 +1020,24 @@ function drawDetail() {
 
 // ── Doors & motion ───────────────────────────────────────────
 
-const ACTIVITY_LABEL = { door: ['Open', 'Closed'], shade: ['Open', 'Closed'], motion: ['Motion', 'Clear'], other: ['On', 'Off'] };
+const ACTIVITY_LABEL = {
+  door: [t('Open'), t('Closed')], shade: [t('Open'), t('Closed')], motion: [t('Motion'), t('Clear')], other: [t('On'), t('Off')],
+};
 
 // How long ago the last change was, in whole units that read at a glance:
 // "now", "12 minutes", "5 hours", and from a day on "3 days".
+const AGE_UNITS = [
+  [60, (n) => (n === 1 ? t('{n} minute', { n }) : t('{n} minutes', { n }))],
+  [3600, (n) => (n === 1 ? t('{n} hour', { n }) : t('{n} hours|ago', { n }))],
+  [86400, (n) => (n === 1 ? t('{n} day', { n }) : t('{n} days', { n }))],
+];
+
 function activityAge(item, now) {
   if (item.since == null) return '';
   const span = Math.max(0, now - item.since);
-  if (span < 60) return 'now';
-  const [size, unit] = span < 3600 ? [60, 'minute'] : span < 86400 ? [3600, 'hour'] : [86400, 'day'];
-  const count = Math.floor(span / size);
-  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+  if (span < 60) return t('now');
+  const [size, words] = AGE_UNITS[span < 3600 ? 0 : span < 86400 ? 1 : 2];
+  return words(Math.floor(span / size));
 }
 
 // How strongly a sensor that has gone quiet still glows: full the moment it
@@ -1037,24 +1062,24 @@ function renderActivity(panels) {
   state.activity = signature;
   $('#activity').replaceChildren(...panels.map((panel) => h('section', { class: `panel frame activity${panel.stale ? ' stale' : ''}` },
     h('header', { class: 'panel-head' },
-      h('h2', {}, 'Doors & motion'),
+      h('h2', {}, t('Doors & motion')),
       h('span', { class: 'tag' }, panel.instance),
-      h('span', { class: 'label panel-note' }, `${panel.items.length} sensors`)),
+      h('span', { class: 'label panel-note' }, sensorCount(panel.items.length))),
     // A house can have the panel before it has the sensors.
     panel.items.length === 0 ? h('p', { class: 'activity-empty' },
-      `No door or motion sensors in ${panel.instance} yet. They will show up here once they are added.`) :
+      t('No door or motion sensors in {instance} yet. They will show up here once they are added.', { instance: panel.instance })) :
     // Most recent change first, so the latest event is always on the left.
     h('ul', { class: 'activity-grid' }, ...[...panel.items].sort((a, b) => (b.since ?? 0) - (a.since ?? 0)).map((item) => {
       const [on, off] = ACTIVITY_LABEL[item.kind] || ACTIVITY_LABEL.other;
-      const label = item.status === 'offline' ? 'Offline' : item.active == null ? '—' : item.active ? on : off;
-      const changed = item.since ? new Date(item.since * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      const label = item.status === 'offline' ? t('Offline') : item.active == null ? '—' : item.active ? on : off;
+      const changed = item.since ? new Date(item.since * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '';
       // A shade is open for hours on an ordinary day: that is a state, not something to blink about.
       const state = item.status === 'offline' ? 'offline' : item.active && item.kind !== 'shade' ? 'active' : 'idle';
       const glow = state === 'idle' ? activityGlow(item, now) : 0;
       return h('li', {}, h('button', {
         class: 'activity-item', type: 'button', 'data-state': state,
         ...(glow > 0 ? { 'data-recent': '', style: `--glow:${glow.toFixed(3)}` } : {}),
-        title: [item.entity, changed && `last change ${changed}`].filter(Boolean).join(' · '),
+        title: [item.entity, changed && t('last change {when}', { when: changed })].filter(Boolean).join(' · '),
         onclick: () => openEvents(panel, item, label, state),
       },
         h('span', { class: 'activity-name' }, item.name),
@@ -1075,8 +1100,9 @@ function renderActivity(panels) {
 function lightAge(light, now) {
   if (light.since == null) return '';
   const span = Math.max(0, now - light.since);
-  const [size, unit] = span < 3600 ? [60, 'min'] : span < 86400 ? [3600, 'h'] : [86400, 'd'];
-  return `< ${Math.floor(span / size) + 1} ${unit}`;
+  if (span < 3600) return t('< {n} min', { n: Math.floor(span / 60) + 1 });
+  if (span < 86400) return t('< {n} h', { n: Math.floor(span / 3600) + 1 });
+  return t('< {n} d', { n: Math.floor(span / 86400) + 1 });
 }
 
 function renderLights(panels) {
@@ -1089,19 +1115,19 @@ function renderLights(panels) {
   // One box per light: its name, then its room and since when it has been as
   // it is. How far it is on is the bar on its left edge, not a word.
   const lightNode = (room) => (light) => {
-    const changed = light.since ? new Date(light.since * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    const changed = light.since ? new Date(light.since * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '';
     const level = light.status !== 'on' ? 0 : light.brightness ?? 100;
-    const said = light.status === 'offline' ? 'offline' : light.status === 'off' ? 'off'
-      : light.brightness != null ? `on, ${light.brightness} %` : 'on';
+    const said = light.status === 'offline' ? t('offline') : light.status === 'off' ? t('off')
+      : light.brightness != null ? t('on, {n} %', { n: light.brightness }) : t('on');
     return h('li', {
       class: 'light', 'data-status': light.status,
       // Lit in the colour the light itself reports; the stylesheet has a warm white for the rest.
       style: `--level: ${level}${light.color ? `; --lit: rgb(${light.color.join(' ')})` : ''}`,
-      title: [light.full_name, said, light.entity, changed && `last change ${changed}`].filter(Boolean).join(' · '),
+      title: [light.full_name, said, light.entity, changed && t('last change {when}', { when: changed })].filter(Boolean).join(' · '),
     },
       h('span', { class: 'light-name' }, light.name),
       h('span', { class: 'light-room' }, room.name || ''),
-      h('span', { class: 'light-state' }, light.status === 'offline' ? 'Offline' : null, h('span', { class: 'light-age' }, lightAge(light, now))));
+      h('span', { class: 'light-state' }, light.status === 'offline' ? t('Offline') : null, h('span', { class: 'light-age' }, lightAge(light, now))));
   };
 
   const floorNode = (floor) => h('div', { class: 'light-floor' },
@@ -1110,22 +1136,22 @@ function renderLights(panels) {
 
   $('#lights').replaceChildren(...panels.map((panel) => h('section', { class: `panel frame lights${panel.stale ? ' stale' : ''}` },
     h('header', { class: 'panel-head' },
-      h('h2', {}, 'Lights'),
+      h('h2', {}, t('Lights')),
       h('span', { class: 'tag' }, panel.instance),
-      h('span', { class: 'label panel-note' }, panel.total ? `${panel.on} of ${panel.total} on` : 'none found')),
+      h('span', { class: 'label panel-note' }, panel.total ? t('{on} of {total} on', { on: panel.on, total: panel.total }) : t('none found'))),
     h('div', { class: 'light-floors' }, ...panel.floors.map(floorNode)))));
 }
 
 // What a change to this state is called, per kind of sensor.
 const EVENT_LABEL = {
-  door: { on: 'Opened', off: 'Closed' },
-  shade: { on: 'Opened', off: 'Closed' },
-  motion: { on: 'Motion detected', off: 'Motion cleared' },
-  other: { on: 'Turned on', off: 'Turned off' },
+  door: { on: t('Opened'), off: t('Closed|event') },
+  shade: { on: t('Opened'), off: t('Closed|event') },
+  motion: { on: t('Motion detected'), off: t('Motion cleared') },
+  other: { on: t('Turned on'), off: t('Turned off') },
 };
 
 // "45 s" for brief spans, otherwise the usual "3 min" / "2 h 05 min".
-const briefly = (seconds) => elapsed(seconds) || `${Math.max(1, Math.round(seconds))} s`;
+const briefly = (seconds) => elapsed(seconds, { since: false }) || t('{n} s', { n: Math.max(1, Math.round(seconds)) });
 
 async function openEvents(panel, item, label, state) {
   const list = $('#events-list');
@@ -1135,7 +1161,7 @@ async function openEvents(panel, item, label, state) {
   badge.textContent = label;
   badge.dataset.state = state;
   $('#events-note').textContent = '';
-  list.replaceChildren(h('li', { class: 'events-empty' }, 'Loading events…'));
+  list.replaceChildren(h('li', { class: 'events-empty' }, t('Loading events…')));
   $('#events').showModal();
 
   let data;
@@ -1146,30 +1172,31 @@ async function openEvents(panel, item, label, state) {
     data = await response.json();
   } catch (error) {
     console.error('events failed', error);
-    list.replaceChildren(h('li', { class: 'events-empty' }, 'Could not load the events'));
+    list.replaceChildren(h('li', { class: 'events-empty' }, t('Could not load the events')));
     return;
   }
   if ($('#events-title').textContent !== item.name) return; // another sensor was opened meanwhile
 
   const zone = data.time_zone || undefined;
-  const when = new Intl.DateTimeFormat(undefined, {
+  const when = new Intl.DateTimeFormat(locale, {
     weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: zone,
   });
   const names = EVENT_LABEL[data.kind] || EVENT_LABEL.other;
   const now = Date.now() / 1000;
   list.replaceChildren(...(data.events.length ? data.events.map((event) => {
     const offline = event.state === 'unavailable' || event.state === 'unknown';
-    const span = event.after == null ? null : `${data.kind === 'door' ? 'open for' : 'lasted'} ${briefly(event.after)}`;
+    const lasted = event.after == null ? null : briefly(event.after);
+    const span = lasted && (data.kind === 'door' ? t('open for {span}', { span: lasted }) : t('lasted {span}', { span: lasted }));
     return h('li', { class: 'event', 'data-state': offline ? 'offline' : event.state === 'on' ? 'active' : 'idle' },
       h('span', { class: 'event-dot' }),
-      h('span', { class: 'event-label' }, offline ? 'Went offline' : names[event.state] || event.state, ...(span ? [h('small', {}, span)] : [])),
+      h('span', { class: 'event-label' }, offline ? t('Went offline') : names[event.state] || event.state, ...(span ? [h('small', {}, span)] : [])),
       h('span', { class: 'event-ago' }, ago(now - event.time)),
       h('span', { class: 'event-when' }, when.format(new Date(event.time * 1000))));
-  }) : [h('li', { class: 'events-empty' }, 'No events recorded')]));
+  }) : [h('li', { class: 'events-empty' }, t('No events recorded'))]));
   $('#events-note').textContent = [
-    data.error && `Home Assistant could not be asked for the history (${data.error}).`,
-    `Times are ${data.instance} local time.`,
-    'Home Assistant only keeps recent history (10 days by default), so older events are not listed — apart from the most recent change.',
+    data.error && t('Home Assistant could not be asked for the history ({error}).', { error: fromServer(data.error) }),
+    t('Times are {instance} local time.', { instance: data.instance }),
+    t('Home Assistant only keeps recent history (10 days by default), so older events are not listed — apart from the most recent change.'),
   ].filter(Boolean).join(' ');
 }
 
@@ -1182,15 +1209,18 @@ function renderAttention(items) {
   root.dataset.level = critical ? 'critical' : warnings ? 'warning' : 'clear';
   $('#attention-count').textContent = items.length;
   $('#attention-summary').textContent = items.length
-    ? [critical && `${critical} critical`, warnings && `${warnings} warning${warnings === 1 ? '' : 's'}`].filter(Boolean).join(' · ')
-    : 'Nothing needs you right now';
+    ? [
+      critical && t('{n} critical', { n: critical }),
+      warnings && (warnings === 1 ? t('{n} warning', { n: warnings }) : t('{n} warnings', { n: warnings })),
+    ].filter(Boolean).join(' · ')
+    : t('Nothing needs you right now');
 
   const signature = JSON.stringify(items.map((i) => [i.severity, i.kind, i.instance, i.entity, i.title, i.detail, i.key]));
   if (signature !== state.attention) {
     state.attention = signature;
     const list = $('#attention-list');
     if (!items.length) {
-      list.replaceChildren(h('li', { class: 'att-clear' }, icon('clear'), h('strong', {}, 'All systems nominal')));
+      list.replaceChildren(h('li', { class: 'att-clear' }, icon('clear'), h('strong', {}, t('All systems nominal'))));
     } else {
       list.replaceChildren(...items.map((item) => {
         const row = h(item.key ? 'button' : 'div', {
@@ -1198,7 +1228,7 @@ function renderAttention(items) {
           type: item.key ? 'button' : null,
           onclick: item.key ? () => revealSensor(item.key) : null,
           // The colour says how serious and the icon what kind; spelled out here for a pointer.
-          title: `${item.severity === 'critical' ? 'Critical' : 'Warning'} · ${KIND_LABEL[item.kind] || item.kind}`,
+          title: `${item.severity === 'critical' ? t('Critical') : t('Warning')} · ${KIND_LABEL[item.kind] || item.kind}`,
         },
           h('span', { class: 'att-icon' }, icon(item.kind)),
           h('span', { class: 'att-text' },
@@ -1214,7 +1244,7 @@ function renderAttention(items) {
   const details = document.querySelectorAll('#attention-list .att-detail');
   items.forEach((item, index) => {
     const since = item.since ? ` ${duration(Date.now() / 1000 - item.since)}` : '';
-    details[index].textContent = `${item.detail || ''}${since}`;
+    details[index].textContent = `${fromServer(item.detail) || ''}${since}`;
   });
 }
 
@@ -1249,18 +1279,20 @@ function toggleHelp() {
 
 // One table drives both the key handling and the help panel.
 const SHORTCUTS = [
-  { keys: ['?'], label: 'Show or hide this help', run: toggleHelp },
-  { keys: ['F'], label: 'Fullscreen on / off', run: toggleFullscreen },
-  { keys: ['H'], label: 'History charts on / off', run: toggleCharts },
+  { keys: ['?'], label: t('Show or hide this help'), run: toggleHelp },
+  { keys: ['F'], label: t('Fullscreen on / off'), run: toggleFullscreen },
+  { keys: ['H'], label: t('History charts on / off'), run: toggleCharts },
   ...RANGES.map((range, index) => ({
     keys: [String(index + 1)],
-    label: `History range: ${range.hours < 48 ? `${range.hours} hours` : `${range.hours / 24} days`}`,
+    label: t('History range: {span}', {
+      span: range.hours < 48 ? t('{n} hours', { n: range.hours }) : t('{n} days', { n: range.hours / 24 }),
+    }),
     run: () => setHours(range.hours),
   })),
-  { keys: ['←'], codes: ['arrowleft'], label: 'Shorter history range', run: () => stepRange(-1) },
-  { keys: ['→'], codes: ['arrowright'], label: 'Longer history range', run: () => stepRange(1) },
-  { keys: ['R'], label: 'Refresh now', run: () => { refreshDashboard(); refreshHistory(); } },
-  { keys: ['Esc'], codes: [], label: 'Close help, history or events / leave fullscreen' },
+  { keys: ['←'], codes: ['arrowleft'], label: t('Shorter history range'), run: () => stepRange(-1) },
+  { keys: ['→'], codes: ['arrowright'], label: t('Longer history range'), run: () => stepRange(1) },
+  { keys: ['R'], label: t('Refresh now'), run: () => { refreshDashboard(); refreshHistory(); } },
+  { keys: ['Esc'], codes: [], label: t('Close help, history or events / leave fullscreen') },
 ];
 
 function setupKeyboard() {
@@ -1374,7 +1406,7 @@ function lockOut() {
     return;
   }
   state.locked = true;
-  $('#panels').replaceChildren(h('p', { class: 'placeholder' }, 'This dashboard opens with the link it was shared with'));
+  $('#panels').replaceChildren(h('p', { class: 'placeholder' }, t('This dashboard opens with the link it was shared with')));
 }
 
 // The server's version changes when it restarts (new config or code) or a
@@ -1424,6 +1456,7 @@ async function refreshHistory() {
   }
 }
 
+translatePage();
 applyScale();
 window.addEventListener('resize', applyScale);
 document.body.classList.toggle('charts', state.showCharts);

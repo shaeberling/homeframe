@@ -13,6 +13,10 @@ class ConfigError(Exception):
     pass
 
 
+# What the web dashboard speaks: English, and those web/dashboard/i18n.js translates it to.
+LANGUAGES = ("en", "de")
+
+
 @dataclass
 class ActivityItem:
     entity: str
@@ -200,6 +204,7 @@ class Config:
     screen: Screen | None = None
     # None is the full dashboard; see share().
     shared: Shared | None = None
+    language: str = "en"  # of the web dashboard, one of LANGUAGES
     # The IPv4 wildcard, so the ESP32 can reach /frame.bin.
     host: str = "0.0.0.0"
     port: int = 8080
@@ -246,6 +251,7 @@ def load_config(path: Path) -> Config:
         people=[_person(p, f"people[{n}]", ids) for n, p in enumerate(_list(raw, "people"), 1)],
         places=[_place(p, f"places[{n}]") for n, p in enumerate(_list(raw, "places"), 1)],
         screen=_screen(_mapping(raw, "screen"), ids, frame.home or ids[0]),
+        language=language(raw.get("language")),
         host=str(server.get("host", "0.0.0.0")),
         port=int(server.get("port", 8080)),
         poll_interval=max(2.0, _number(server, "poll_interval", "server") or 15),
@@ -267,6 +273,16 @@ def share(config: Config, shared: Shared | None = None) -> Config:
     for instance in config.instances:
         instance.activity = None
     return config
+
+
+def language(raw) -> str:
+    """The dashboard's language, from the config or the command line."""
+    if raw is None:
+        return "en"
+    code = str(raw).strip().lower()
+    if code not in LANGUAGES:
+        raise ConfigError(f"language: expected one of {', '.join(LANGUAGES)}, got {raw!r}")
+    return code
 
 
 def _shared(raw) -> Shared | None:
